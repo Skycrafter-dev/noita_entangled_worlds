@@ -5,12 +5,31 @@
 -- When they die, the dying entity (and everything it carried) is discarded and the snapshot is deserialized
 -- at the stored position. Only the player is rolled back, the world is left as is.
 --
+-- What the player did to the world since the snapshot (pickups, chests, gold, kills) is undone too, see
+-- world_rollback.lua.
+--
 -- Local health: only the player who died is restored (see local_health.lua).
 -- Shared health: when the shared pool hits 0 everyone is restored to their own snapshot and the pool is set
 -- back to its value at the last Holy Mountain exit (see damage.lua).
 
 local base64 = dofile_once("mods/quant.ew/files/resource/base64.lua")
 local polymorph = dofile_once("mods/quant.ew/files/system/polymorph/polymorph.lua")
+local world_rollback = dofile_once("mods/quant.ew/files/system/respawn/world_rollback.lua")
+
+ModLuaFileAppend("data/scripts/items/gold_pickup.lua", "mods/quant.ew/files/system/respawn/append/gold_pickup.lua")
+for _, chest_script in ipairs({
+    "data/scripts/items/utility_box.lua",
+    "data/scripts/items/chest_random.lua",
+    "data/scripts/buildings/chest_steel.lua",
+    "data/scripts/items/chest_random_super.lua",
+    "data/biome_impl/static_tile/chest_darkness.lua",
+}) do
+    ModLuaFileAppend(chest_script, "mods/quant.ew/files/system/respawn/append/chest_pickup.lua")
+end
+ModLuaFileAppend(
+    "mods/quant.ew/files/system/entity_sync_helper/death_notify.lua",
+    "mods/quant.ew/files/system/respawn/append/death_notify.lua"
+)
 
 dofile_once("data/scripts/status_effects/status_list.lua")
 local status_effects = status_effects
@@ -58,6 +77,8 @@ local function take_snapshot(announce)
         return false
     end
     local x, y = EntityGetTransform(ent)
+    -- Marks the inventory with a fresh life token before it goes into the snapshot.
+    world_rollback.on_snapshot(ent)
     GlobalsSetValue(KEY_DATA, tostring(base64.encode(util.serialize_entity(ent))))
     GlobalsSetValue(KEY_X, tostring(x))
     GlobalsSetValue(KEY_Y, tostring(y))
@@ -78,13 +99,17 @@ function module.on_local_player_spawn()
 end
 
 function module.on_world_update()
-    if not module.active() or GameGetFrameNum() % 5 ~= 0 then
+    if not module.active() then
         return
     end
     -- While polymorphed (or otherwise not a normal player) nothing is tracked, so leaving a Holy Mountain
     -- as a sheep takes the snapshot as soon as the player is back to normal.
     local ent = ctx.my_player.entity
     if not is_plain_player(ent) then
+        return
+    end
+    world_rollback.update(ent)
+    if GameGetFrameNum() % 5 ~= 0 then
         return
     end
 
@@ -215,6 +240,7 @@ function module.restore_local_player()
     LoadGameEffectEntityTo(new, "mods/quant.ew/files/system/local_health/notplayer/safe_effect2.xml")
     GameSetCameraPos(sx, sy)
     rpc.respawn_effect(sx, sy)
+    world_rollback.on_restore(new)
     return true
 end
 
@@ -242,6 +268,7 @@ end
 rpc.opts_everywhere()
 rpc.opts_reliable()
 function rpc.snapshot_taken()
+    world_rollback.on_peer_snapshot(ctx.rpc_peer_id)
     if ctx.is_host and ctx.proxy_opt.game_mode == "shared_health" and ctx.cap.health ~= nil then
         GlobalsSetValue(KEY_POOL_HP, tostring(ctx.cap.health.health()))
         GlobalsSetValue(KEY_POOL_MAX_HP, tostring(ctx.cap.health.max_health()))
