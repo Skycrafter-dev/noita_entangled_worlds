@@ -1071,6 +1071,7 @@ impl NetManager {
                     );
                 }
                 LocalHealthMode::PermaDeath => state.try_ws_write_option("perma_death", true),
+                LocalHealthMode::Respawn => state.try_ws_write_option("respawn", true),
                 LocalHealthMode::Alternate => {
                     state.try_ws_write_option("no_notplayer", true);
                     state.try_ws_write_option(
@@ -1140,6 +1141,10 @@ impl NetManager {
             state.try_ws_write_option(
                 "health_per_player",
                 settings.health_per_player.unwrap_or(def.health_per_player),
+            );
+            state.try_ws_write_option(
+                "respawn",
+                settings.respawn_shared.unwrap_or(def.respawn_shared),
             );
         }
         let lst = settings.clone();

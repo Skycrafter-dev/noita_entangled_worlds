@@ -21,6 +21,11 @@ if ctx.proxy_opt.pvp then
     pvp = dofile_once("mods/quant.ew/files/system/pvp/pvp.lua")
 end
 
+local respawn
+if ctx.proxy_opt.respawn then
+    respawn = dofile_once("mods/quant.ew/files/system/respawn/respawn.lua")
+end
+
 util.add_cross_call("ew_damage_message", function(message, entity_thats_responsible)
     last_damage_info = { GameGetFrameNum(), message, entity_thats_responsible }
     if ctx.proxy_opt.pvp then
@@ -377,6 +382,15 @@ local function player_died()
         remove_stuff(ctx.my_player.entity)
         pvp.move_next_hm(true)
         return
+    end
+
+    if respawn ~= nil and respawn.active() and respawn.has_snapshot() then
+        local x, y = EntityGetTransform(ctx.my_player.entity)
+        rpc.remove_homing(false)
+        if respawn.restore_local_player() then
+            rpc.spawn_ragdoll(x, y)
+            return
+        end
     end
 
     GameAddFlagRun("ew_flag_notplayer_active")

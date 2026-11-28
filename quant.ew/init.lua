@@ -151,6 +151,9 @@ local function load_modules()
     if ctx.proxy_opt.pvp then
         ctx.load_system("pvp")
     end
+    if ctx.proxy_opt.respawn then
+        ctx.load_system("respawn")
+    end
 end
 
 local function load_extra_modules()

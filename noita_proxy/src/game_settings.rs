@@ -46,6 +46,7 @@ pub struct GameSettings {
     pub timed: Option<bool>,
     pub local_health_alternate_dont_run: Option<bool>,
     pub revive_on_drop: Option<bool>,
+    pub respawn_shared: Option<bool>,
 }
 
 pub struct DefaultSettings {
@@ -81,6 +82,7 @@ pub struct DefaultSettings {
     pub timed: bool,
     pub local_health_alternate_dont_run: bool,
     pub revive_on_drop: bool,
+    pub respawn_shared: bool,
 }
 
 impl Default for DefaultSettings {
@@ -118,6 +120,7 @@ impl Default for DefaultSettings {
             timed: true,
             local_health_alternate_dont_run: false,
             revive_on_drop: false,
+            respawn_shared: false,
         }
     }
 }
@@ -128,6 +131,7 @@ pub enum LocalHealthMode {
     Alternate,
     PermaDeath,
     PvP,
+    Respawn,
 }
 
 #[derive(Debug, Decode, Encode, Clone, Serialize, Deserialize, PartialEq, Eq, Copy)]
@@ -144,6 +148,7 @@ impl GameMode {
             GameMode::LocalHealth(LocalHealthMode::Alternate) => Color32::GREEN,
             GameMode::LocalHealth(LocalHealthMode::PermaDeath) => Color32::ORANGE,
             GameMode::LocalHealth(LocalHealthMode::PvP) => Color32::RED,
+            GameMode::LocalHealth(LocalHealthMode::Respawn) => Color32::LIGHT_GREEN,
         }
     }
 }
@@ -156,6 +161,7 @@ impl Display for GameMode {
             GameMode::LocalHealth(LocalHealthMode::Alternate) => "LocalAlternate",
             GameMode::LocalHealth(LocalHealthMode::PermaDeath) => "LocalPermadeath",
             GameMode::LocalHealth(LocalHealthMode::PvP) => "PvP",
+            GameMode::LocalHealth(LocalHealthMode::Respawn) => "LocalRespawn",
         };
         write!(f, "{desc}")
     }
@@ -171,6 +177,7 @@ impl FromStr for GameMode {
             "LocalAlternate" => Ok(GameMode::LocalHealth(LocalHealthMode::Alternate)),
             "LocalPermadeath" => Ok(GameMode::LocalHealth(LocalHealthMode::PermaDeath)),
             "PvP" => Ok(GameMode::LocalHealth(LocalHealthMode::PvP)),
+            "LocalRespawn" => Ok(GameMode::LocalHealth(LocalHealthMode::Respawn)),
             _ => Err(()),
         }
     }
@@ -212,6 +219,13 @@ impl GameSettings {
                         || ui
                             .radio_value(
                                 &mut temp,
+                                GameMode::LocalHealth(LocalHealthMode::Respawn),
+                                tr("Local-health-respawn"),
+                            )
+                            .changed()
+                        || ui
+                            .radio_value(
+                                &mut temp,
                                 GameMode::LocalHealth(LocalHealthMode::PvP),
                                 "PvP",
                             )
@@ -234,6 +248,13 @@ impl GameSettings {
                                 .unwrap_or(def.health_per_player);
                             if ui.add(Slider::new(&mut temp, 0..=100)).changed() {
                                 game_settings.health_per_player = Some(temp)
+                            }
+                            {
+                                let mut temp =
+                                    game_settings.respawn_shared.unwrap_or(def.respawn_shared);
+                                if ui.checkbox(&mut temp, tr("respawn_shared")).changed() {
+                                    game_settings.respawn_shared = Some(temp)
+                                }
                             }
                         }
                         GameMode::LocalHealth(mode) => match mode {
@@ -309,6 +330,11 @@ impl GameSettings {
                             }
                             LocalHealthMode::PermaDeath => {
                                 ui.label(tr("local_health_desc_1"));
+                            }
+                            LocalHealthMode::Respawn => {
+                                ui.label(tr("local_health_desc_1"));
+                                ui.label(tr("respawn_desc_1"));
+                                ui.label(tr("respawn_desc_2"));
                             }
 
                             LocalHealthMode::PvP => {

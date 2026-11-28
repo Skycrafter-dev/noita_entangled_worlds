@@ -10,6 +10,24 @@ module.recent_damage = 0
 module.recent_message = "unknown"
 module.last_damage_message = "unknown"
 
+local respawn
+if ctx.proxy_opt.respawn then
+    respawn = dofile_once("mods/quant.ew/files/system/respawn/respawn.lua")
+end
+
+-- After a team rewind, damage that was still in flight from before it is ignored for a moment.
+local rewind_grace_until = 0
+
+local function in_rewind_grace()
+    return GameGetFrameNum() < rewind_grace_until
+end
+
+local function respawn_enabled()
+    return respawn ~= nil and respawn.active()
+end
+
+local host_team_rewind
+
 ModLuaFileAppend("data/scripts/game_helpers.lua", "mods/quant.ew/files/system/damage/append/game_helpers.lua")
 ModTextFileSetContent(
     "data/entities/misc/effect_hearty.xml",
@@ -22,6 +40,9 @@ local function damage_received(damage, message, entity_id, add_healing_effect)
         return
     end
 
+    if in_rewind_grace() then
+        return
+    end
     module.recent_damage = module.recent_damage + damage
     if message ~= nil then
         module.recent_message = message
@@ -68,7 +89,9 @@ end
 
 function module.on_world_update_client()
     if module.recent_damage ~= 0 and GameGetFrameNum() % 15 == 2 then
-        if not ctx.run_ended then
+        if in_rewind_grace() then
+            module.recent_damage = 0
+        elseif not ctx.run_ended then
             rpc.deal_damage(module.recent_damage, module.recent_message)
             module.recent_damage = 0
             module.recent_message = "unknown"
@@ -98,9 +121,13 @@ function module.on_world_update_host()
         end
         rpc.update_shared_health(hp, max_hp)
         if hp <= 0 and not ctx.run_ended then
-            local message = module.last_damage_message
-            do_game_over(message)
-            rpc.trigger_game_over(message)
+            if respawn_enabled() then
+                host_team_rewind()
+            else
+                local message = module.last_damage_message
+                do_game_over(message)
+                rpc.trigger_game_over(message)
+            end
         end
     end
 end
@@ -158,16 +185,54 @@ ctx.cap.health = {
         rpc.trigger_game_over(message)
     end,
     on_poly_death = function(message)
+        if respawn_enabled() then
+            if ctx.is_host then
+                host_team_rewind()
+            else
+                rpc.request_team_rewind()
+            end
+            return
+        end
         do_game_over(message)
         rpc.trigger_game_over(message)
     end,
 }
 
+-- Respawn: everyone goes back to their own last Holy Mountain snapshot, and the shared pool goes back to its
+-- value at the last Holy Mountain exit.
+host_team_rewind = function()
+    local hp, max_hp = respawn.pool_snapshot(module.max_health())
+    module.set_max_health(max_hp)
+    module.set_health(hp)
+    rpc.team_rewind(hp, max_hp)
+end
+
+rpc.opts_reliable()
+rpc.opts_everywhere()
+function rpc.team_rewind(hp, max_hp)
+    if ctx.rpc_peer_id ~= ctx.host_id or respawn == nil then
+        return
+    end
+    rewind_grace_until = GameGetFrameNum() + 90
+    module.recent_damage = 0
+    GamePrint("The team was sent back to the last Holy Mountain")
+    respawn.restore_local_player()
+    util.set_ent_health(ctx.my_player.entity, { hp, max_hp })
+    last_health = nil
+end
+
+rpc.opts_reliable()
+function rpc.request_team_rewind()
+    if ctx.is_host and respawn_enabled() then
+        host_team_rewind()
+    end
+end
+
 rpc.opts_reliable()
 function rpc.deal_damage(damage, message)
     local message_n = GameTextGetTranslatedOrNot(message) .. " (" .. ctx.rpc_player_data.name .. ")"
     module.last_damage_message = message_n
-    if ctx.is_host then
+    if ctx.is_host and not in_rewind_grace() then
         local host_entity_id = ctx.my_player.entity
         local protection_component_id = GameGetGameEffect(host_entity_id, "PROTECTION_ALL")
         if protection_component_id ~= 0 then
