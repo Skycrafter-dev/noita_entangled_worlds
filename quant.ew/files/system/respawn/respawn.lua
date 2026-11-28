@@ -229,6 +229,16 @@ function module.pool_snapshot(default_max_hp)
     return hp, max_hp
 end
 
+-- Shared health: a player joining adds to the pool. Add it to the saved value too, so a rewind doesn't undo it.
+function module.pool_snapshot_add(hp)
+    local saved = tonumber(GlobalsGetValue(KEY_POOL_HP, ""))
+    local saved_max = tonumber(GlobalsGetValue(KEY_POOL_MAX_HP, ""))
+    if saved ~= nil and saved_max ~= nil then
+        GlobalsSetValue(KEY_POOL_HP, tostring(saved + hp))
+        GlobalsSetValue(KEY_POOL_MAX_HP, tostring(saved_max + hp))
+    end
+end
+
 rpc.opts_everywhere()
 rpc.opts_reliable()
 function rpc.snapshot_taken()

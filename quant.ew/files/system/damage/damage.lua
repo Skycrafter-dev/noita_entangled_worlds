@@ -136,6 +136,9 @@ function module.on_new_player_seen(new_playerdata, player_count)
     local hp = ctx.proxy_opt.health_per_player / 25
     module.set_max_health(module.max_health() + hp)
     module.set_health(module.health() + hp)
+    if respawn ~= nil and ctx.is_host then
+        respawn.pool_snapshot_add(hp)
+    end
 end
 
 function module.on_client_spawned(peer_id, playerdata)
